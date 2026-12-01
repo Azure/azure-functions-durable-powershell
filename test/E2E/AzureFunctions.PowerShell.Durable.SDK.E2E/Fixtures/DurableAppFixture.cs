@@ -13,11 +13,22 @@ namespace AzureFunctions.PowerShell.Durable.SDK.Tests.E2E
     {
         private IMessageSink _diagnosticMessageSink;
         private bool _disposed;
-        private Process _funcProcess;
+        private Process? _funcProcess;
 
         public DurableAppFixture(IMessageSink diagnosticMessageSink)
         {
             _diagnosticMessageSink = diagnosticMessageSink;
+            bool useExternalHost = ValidateConfiguration(
+                Environment.GetEnvironmentVariable(
+                    "AzureFunctionsJobHost__extensions__durableTask__httpSettings__excludeManagementKeyFromUrls"),
+                Environment.GetEnvironmentVariable("E2E_TEST_DURABLE_SYSTEM_KEY"),
+                Environment.GetEnvironmentVariable("FunctionAppUrl"));
+
+            if (useExternalHost)
+            {
+                WriteDiagnosticMessage("Using the configured external Functions host.");
+                return;
+            }
             // Kill any existing func processes
             WriteDiagnosticMessage("Shutting down any running Functions hosts.");
             FixtureHelpers.KillExistingFuncProcesses();
@@ -28,6 +39,44 @@ namespace AzureFunctions.PowerShell.Durable.SDK.Tests.E2E
 
             FixtureHelpers.StartProcessWithLogging(_funcProcess);
             Thread.Sleep(TimeSpan.FromSeconds(30));
+        }
+
+        internal static bool ValidateConfiguration(
+            string? excludeManagementKeyFromUrls,
+            string? durableSystemKey,
+            string? functionAppUrl)
+        {
+            bool excludeKey = bool.TryParse(excludeManagementKeyFromUrls, out bool parsedExclude) && parsedExclude;
+            bool hasExternalHost = !string.IsNullOrEmpty(functionAppUrl);
+
+            if (hasExternalHost)
+            {
+                if (!Uri.TryCreate(functionAppUrl, UriKind.Absolute, out var host)
+                    || (host.Scheme != Uri.UriSchemeHttp && host.Scheme != Uri.UriSchemeHttps))
+                {
+                    throw new InvalidOperationException("FunctionAppUrl must be an absolute HTTP or HTTPS URL.");
+                }
+            }
+
+            if (excludeKey)
+            {
+                if (!hasExternalHost)
+                {
+                    throw new InvalidOperationException(
+                        "FunctionAppUrl must be set to an external Functions host when " +
+                        "AzureFunctionsJobHost__extensions__durableTask__httpSettings__excludeManagementKeyFromUrls " +
+                        "is enabled. The bundled Microsoft.Azure.WebJobs.Extensions.DurableTask 3.10.0 package in " +
+                        "test/E2E/durableApp/extensions.csproj does not support httpSettings.excludeManagementKeyFromUrls.");
+                }
+
+                if (string.IsNullOrWhiteSpace(durableSystemKey))
+                {
+                    throw new InvalidOperationException(
+                        "E2E_TEST_DURABLE_SYSTEM_KEY is required when management URL key exclusion is enabled.");
+                }
+            }
+
+            return hasExternalHost;
         }
 
         public void Dispose()
