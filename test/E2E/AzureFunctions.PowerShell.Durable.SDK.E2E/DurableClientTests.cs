@@ -38,7 +38,14 @@ namespace AzureFunctions.PowerShell.Durable.SDK.E2E
                     bool excludeKey = bool.TryParse(Environment.GetEnvironmentVariable(
                         "AzureFunctionsJobHost__extensions__durableTask__httpSettings__excludeManagementKeyFromUrls"),
                         out bool exclude) && exclude;
-                    Assert.Equal(!excludeKey, new Uri(statusQueryGetUri).Query.Contains("code=", StringComparison.OrdinalIgnoreCase));
+                    bool hasCodeQuery = new Uri(statusQueryGetUri).Query.Contains("code=", StringComparison.OrdinalIgnoreCase);
+                    Assert.True(
+                        hasCodeQuery == !excludeKey,
+                        excludeKey
+                            ? "Expected statusQueryGetUri to omit the 'code' query parameter when " +
+                              "httpSettings.excludeManagementKeyFromUrls is enabled. Ensure the external host runs a " +
+                              "Microsoft.Azure.WebJobs.Extensions.DurableTask version that supports this setting."
+                            : "Expected statusQueryGetUri to include the 'code' query parameter by default.");
                 },
                 validateIntermediateResponse: (dynamic intermediateStatusResponseBody) =>
                 {

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
 using System.Management.Automation.Runspaces;
+using AzureFunctions.PowerShell.Durable.SDK.Tests.E2E;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -127,6 +128,77 @@ namespace AzureFunctions.PowerShell.Durable.SDK.E2E
                 (string?)request["Uri"]);
             Assert.Empty(Assert.IsType<JObject>(request["Headers"]));
             Assert.Equal(-1, (int)request["MaximumRedirection"]!);
+        }
+
+        [Theory]
+        [InlineData("https://app.example.test")]
+        [InlineData("http://localhost:7071")]
+        [InlineData("http://127.0.0.1:7071")]
+        [InlineData("http://[::1]:7071")]
+        public void TestRequestsAllowFunctionKeysOverHttpsOrLoopbackHttp(string hostUrl)
+        {
+            string managementUrl = $"{hostUrl}/runtime/webhooks/durabletask/instances/abc";
+            using HttpRequestMessage managementRequest = Utilities.CreateManagementRequest(
+                HttpMethod.Get, managementUrl, hostUrl, "synthetic-system-key");
+            Assert.Equal("synthetic-system-key", Assert.Single(managementRequest.Headers.GetValues("x-functions-key")));
+
+            using HttpRequestMessage startRequest = Utilities.CreateHttpStartRequest(
+                "MyOrchestrator", "", "orchestrators", hostUrl, "synthetic-function-key");
+            Assert.Equal("synthetic-function-key", Assert.Single(startRequest.Headers.GetValues("x-functions-key")));
+        }
+
+        [Theory]
+        [InlineData("http://app.example.test")]
+        [InlineData("http://10.0.0.5:7071")]
+        [InlineData("http://localhost.example.test:7071")]
+        public void TestRequestsRejectFunctionKeysOverNonLoopbackHttp(string hostUrl)
+        {
+            string managementUrl = $"{hostUrl}/runtime/webhooks/durabletask/instances/abc";
+
+            var managementEx = Assert.Throws<InvalidOperationException>(() =>
+                Utilities.CreateManagementRequest(HttpMethod.Get, managementUrl, hostUrl, "synthetic-system-key"));
+            Assert.Contains("HTTPS", managementEx.Message);
+
+            var startEx = Assert.Throws<InvalidOperationException>(() =>
+                Utilities.CreateHttpStartRequest("MyOrchestrator", "", "orchestrators", hostUrl, "synthetic-function-key"));
+            Assert.Contains("HTTPS", startEx.Message);
+        }
+
+        [Fact]
+        public void TestRequestsAllowUnauthenticatedNonLoopbackHttp()
+        {
+            const string hostUrl = "http://app.example.test";
+            string managementUrl = $"{hostUrl}/runtime/webhooks/durabletask/instances/abc";
+
+            using HttpRequestMessage managementRequest = Utilities.CreateManagementRequest(
+                HttpMethod.Get, managementUrl, hostUrl, systemKey: null);
+            Assert.False(managementRequest.Headers.Contains("x-functions-key"));
+
+            using HttpRequestMessage startRequest = Utilities.CreateHttpStartRequest(
+                "MyOrchestrator", "", "orchestrators", hostUrl, functionKey: null);
+            Assert.False(startRequest.Headers.Contains("x-functions-key"));
+        }
+
+        [Fact]
+        public void FixtureFailsFastWhenKeyExclusionEnabledWithoutExternalHost()
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() =>
+                DurableAppFixture.ValidateConfiguration("true", "synthetic-system-key", functionAppUrl: null));
+            Assert.Contains("FunctionAppUrl", ex.Message);
+            Assert.Contains("3.10.0", ex.Message);
+        }
+
+        [Fact]
+        public void FixtureValidatesKeyExclusionWithExternalHost()
+        {
+            Assert.True(DurableAppFixture.ValidateConfiguration(
+                "true", "synthetic-system-key", "https://app.example.test"));
+            Assert.False(DurableAppFixture.ValidateConfiguration(
+                null, null, functionAppUrl: null));
+
+            var missingKeyEx = Assert.Throws<InvalidOperationException>(() =>
+                DurableAppFixture.ValidateConfiguration("true", null, "https://app.example.test"));
+            Assert.Contains("E2E_TEST_DURABLE_SYSTEM_KEY", missingKeyEx.Message);
         }
 
         private static JObject Binding(string query, bool rpc = false)
