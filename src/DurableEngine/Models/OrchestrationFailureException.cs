@@ -7,7 +7,7 @@ namespace DurableEngine.Models
 {
     using System;
     using System.Collections.Generic;
-    using Newtonsoft.Json;
+    using DurableEngine.Utilities;
 
     /// <summary>
     /// OrchestrationFailureException should be propagated back to the Host when an orchestrator function
@@ -46,7 +46,7 @@ namespace DurableEngine.Models
             // - https://github.com/Azure/azure-functions-durable-js/pull/145
             // - https://github.com/Azure/azure-functions-durable-extension/pull/1171
             var orchestrationMessage = new OrchestrationMessage(isDone: false, actions, output: null, customStatus, exception.Message);
-            var message = $"{exception.Message}{OutOfProcDataLabel}{JsonConvert.SerializeObject(orchestrationMessage)}";
+            var message = $"{exception.Message}{OutOfProcDataLabel}{DTFxUtilities.SerializeToJson(orchestrationMessage)}";
             return message;
         }
     }

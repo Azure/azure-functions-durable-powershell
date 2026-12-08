@@ -75,6 +75,27 @@ namespace AzureFunctions.PowerShell.Durable.SDK.E2E
                     Assert.Equal("1.0", finalStatusResponseBody.output[3].ToString());
                 });
         }
+
+        [Fact]
+        public async Task OrchestratorFailurePreservesErrorWithPSObjectInputAndCustomStatus()
+        {
+            var initialResponse = await Utilities.GetHttpStartResponse(
+                "OrchestratorThrowWithPSObjectInput",
+                clientRoute: "orchestratorsSendComplexInput");
+            Assert.Equal(HttpStatusCode.Accepted, initialResponse.StatusCode);
+
+            await ValidateDurableWorkflowResults(
+                initialResponse,
+                validateFinalResponse: (dynamic finalStatusResponseBody) =>
+                {
+                    Assert.Equal("Failed", (string)finalStatusResponseBody.runtimeStatus);
+                    string output = finalStatusResponseBody.output.ToString();
+                    Assert.Contains("The real failure reason", output);
+                    Assert.DoesNotContain("Self referencing loop", output);
+                    string customStatus = finalStatusResponseBody.customStatus.ToString();
+                    Assert.Contains("7", customStatus);
+                });
+        }
     }
 }
 
